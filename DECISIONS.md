@@ -18,7 +18,9 @@ List all the bugs you found in the starter screen (both the reported tickets and
 
 ### Found while fixing ticket 1: "Searching..." could get stuck
 
-The same code had no error handling. If a search failed, the "Searching..." label never went away. I added a `.catch` that turns it off when a search fails. Not covered by a test yet.
+The same code had no error handling. If a search failed, the "Searching..." label never went away. I added a `.catch` that turns it off when a search fails.
+
+A second test in `__tests__/SearchRegression.test.tsx` makes one search fail and checks that "Searching..." goes away and the previous list stays. It fails if the `.catch` doesn't turn the label off.
 
 ### Ticket 5: Coming back to the app wipes the search results
 
@@ -64,6 +66,14 @@ The same code had no error handling. If a search failed, the "Searching..." labe
 
 **How I verified the fix:** `__tests__/BookmarkRegression.test.tsx` has two tests, one for quick taps and one for tapping while loading. Each checks both the Saved counter on screen and the list in storage. Both fail on the old code and pass with the fix. I also checked that the second test catches mistakes in the fix: it fails if the "wait until loaded" check is removed, or if the merge is replaced with a plain replace.
 
+### Found while fixing ticket 4: a failed bookmark save was silent
+
+**What happened:** If writing bookmarks to storage failed, for example because the disk was full, nothing appeared on screen. The error was never handled, so the user thought their bookmarks were saved, and they would be gone after a restart. The starter code had the same gap.
+
+**How I fixed it:** The save now handles the error and shows a short message under the filters: "Bookmarks couldn't be saved. Your next bookmark change will try again." Every save writes the whole list, so the next successful save also stores the bookmark that failed, and the message goes away.
+
+**How I verified the fix:** A third test in `__tests__/BookmarkRegression.test.tsx` makes one storage write fail. It checks that the message appears and the bookmark stays on screen. It then taps Save on a second incident and checks that the message is gone and storage holds both bookmarks. It fails without the fix.
+
 ### Ticket 2: Expanded notes show up on the wrong incident
 
 **What happened:** I expanded INC-001 and typed the note `db is down`. Then I tapped the P2 filter. INC-001 disappeared, as expected, but INC-002 now showed as expanded, with `db is down` in its note box.
@@ -94,7 +104,25 @@ The same code had no error handling. If a search failed, the "Searching..." labe
 - I wrapped the row in `React.memo`, so a row re-renders only when its own props change.
 - `toggleBookmark` and `renderItem` use `useCallback`, and the filtered list uses `useMemo`, so they stay the same between renders. A function created again on every render would count as a changed prop and stop `memo` from skipping rows.
 
-**How I verified the fix:** With the fix, no row re-renders during 3 seconds of idle time while the "Synced" text keeps counting, and tapping Save re-renders only INC-002. Both tests fail on the old code and pass with the fix. The Save test also fails if `React.memo` is removed. It caught a real mistake while I was fixing this: I had left one `useQueue()` call in the row, and that alone made every row re-render again on Save.
+**How I verified the fix:** With the fix, no row re-renders during 3 seconds of idle time while the "Synced" text keeps counting, and tapping Save re-renders only INC-002. Both tests fail on the old code and pass with the fix. The Save test also fails if `React.memo` is removed. It caught a real mistake while I was fixing this: I had left one `useQueue()` call in the row, and that alone made every row re-render again on Save. The idle test also checks the full header text, because a leftover from this change once made the header show the count twice (see section 4).
+
+### Found while auditing: live alert updates were undone by a search or a return to the app
+
+**What happened:** A live alert adds to an incident's alert count, and can change its status. After a search, or after leaving the app and coming back, the row showed its old count again. The "Live alerts" counter in the header still included the alert, so the screen disagreed with itself.
+
+**Why:** Live alerts only changed the list in memory. The mock API never hears about them, so every search returned the API's own copies with the old counts, and `setIncidents(results)` replaced the whole list. Coming back to the app runs a search too (ticket 5), so this happened on every return. An alert for an incident hidden by the current search was lost the same way.
+
+**How I reproduced it:** In a test, I sent an alert that added 5 alerts to INC-001. Its row went from 14 to 19 alerts. After a fake return to the app it showed 14 again, while the live counter still said 1. Typing a search did the same. On a device, you can watch a row's alert count go up (the feed sends an alert every 4 seconds), then switch apps and come back.
+
+**How I fixed it:** `QueueContext.tsx` now remembers what live alerts changed, by incident id: how many extra alerts, the new status or summary, and the time of the last alert. When search results arrive, `applyLiveUpdates` puts those changes back on top of the API's copy before the list is shown. There are three cases:
+
+- **No alerts for this incident:** show the API's copy as it is.
+- **The API's copy is newer than the last alert:** the API already includes those alerts, so show its copy and forget the saved changes. Without this check, a real backend would count the same alerts twice.
+- **Otherwise:** show the API's copy plus the alert changes.
+
+The changes are kept in a `useRef`, not in state. Nothing on screen reads them directly, so updating them shouldn't re-render anything, and the search callback needs the latest value at the moment results arrive.
+
+**How I verified the fix:** `__tests__/LiveAlertRegression.test.tsx` has three tests. An alert is kept after returning to the app, including its status change. Alerts are kept after a search, including one that arrives while the search is still running. And once the API's copy already includes the alerts, they are not added again. The first two fail on the old code. The third fails if the "API's copy is newer" check is removed: INC-001 then shows 18 alerts instead of 16.
 
 ## 2. State architecture and render isolation
 
@@ -111,7 +139,7 @@ I considered two other options:
 - **React context.** It would also fix the bug, but context sends every change to every component that reads it. Typing one letter in a note would re-render the whole screen and every visible row.
 - **FlashList's `useRecyclingState`.** It resets a row's state when the row is given a new incident. That stops the wrong note from showing up, but it also throws away a half-written note as soon as the row scrolls off screen. Losing an on-call engineer's notes is worse than the original bug.
 
-The store is one shared object for the whole app, which is fine for a one-screen app. Tests reset it before each test, so one test's notes can't leak into the next. Draft notes are kept in memory only, as before: they are not saved when the app is closed.
+The store is one shared object for the whole app, which is fine for a one-screen app. My tests reset it before each test, so one test's notes can't leak into the next. A test file that doesn't call `reset()` would carry expanded rows and notes from one test into the next. If that became a problem, I would create the store inside the provider instead. Draft notes are kept in memory only, as before: they are not saved when the app is closed.
 
 ### Row re-renders
 
@@ -145,8 +173,27 @@ Saving a bookmark no longer waits for storage. A tap updates the list in memory 
 
 At launch, a tap made before the saved list has loaded is merged into it, not dropped. I chose merging over disabling the Save button until loading finishes, so a tap is never ignored.
 
-If a write fails, the screen still shows the right bookmarks, and the next change saves the whole list again. A failed write is not shown to the user yet.
+If a write fails, the screen still shows the right bookmarks and a short message says they weren't saved. The next change saves the whole list again, and the message goes away once a save works.
+
+### Live alerts while a search is running
+
+Live alerts and search results both change the incident list, and they arrive in any order. An alert can arrive while a search is still running, and the search's results don't include it. So each alert is also remembered by incident id, and every search result gets those changes applied before it is shown. An alert is never lost, whichever finishes first. See the live alert entry in section 1.
 
 ## 4. AI usage note
 
 Where did an assistant accelerate your triage, and where did it miss an interaction or suggest a flawed fix that you had to override?
+
+I used Claude (Claude Code in VS Code) throughout. I typed every fix and test myself once I understood it, and I reproduced tickets 1, 2 and 5 in the emulator before fixing them.
+
+**Where it helped:**
+
+- **Explaining unfamiliar parts:** how FlashList reuses rows (ticket 2), why the app-state listener kept an old `refresh` (ticket 5), and why every component that reads a context re-renders when it changes (ticket 3).
+- **Writing the regression tests.** Fake timers, a slow storage mock and the render-counting row were new to me. It drafted them and explained each line.
+- **Proving the tests work.** It ran each new test against the old code to confirm the test fails, and ran `npx tsc --noEmit` and the full test suite before each commit.
+- **Looking past the tickets.** While fixing ticket 5, it noticed that the same listener subscribed to the alert feed again on every return. That became the alert-leak fix.
+
+**Where it missed something:**
+
+- **Ticket 4:** the first version of the "tap right after launch" test passed even without the fix, so it wasn't testing the race at all. We rewrote it to make the first storage read slow, and checked that it now fails if either part of the fix is removed.
+- **Ticket 3:** the idle test first expected "Synced 3s ago" after three seconds, but the screen said 2s, because the first sync finishes about 60 ms after launch. I changed the test to check that "Synced 0s ago" goes away.
+- **Ticket 3, a bug we introduced:** after the clock moved into `SyncStatus`, the old wrapper `<Text>` and the old count line stayed in the header, so it read "60 shown60 shown". Every test passed, and it was merged before I found it in a final review. I fixed it, and the idle test now checks the whole header text. My lesson: render-count tests prove what re-renders, not what the user sees, so I still check the screen myself.
