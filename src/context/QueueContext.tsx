@@ -30,6 +30,7 @@ interface QueueContextValue {
   isLoading: boolean;
   liveAlertCount: number;
   lastSyncedAt: number;
+  bookmarkSaveFailed: boolean;
   toggleBookmark: (id: string) => void;
   refresh: () => void;
 }
@@ -49,6 +50,7 @@ export function QueueProvider({ children }: { children: ReactNode }) {
   const [lastSyncedAt, setLastSyncedAt] = useState(() => Date.now());
   const [refreshToken, setRefreshToken] = useState(0);
   const [bookmarksLoaded, setBookmarksLoaded] = useState(false);
+  const [bookmarkSaveFailed, setBookmarkSaveFailed] = useState(false);
 
 
   useEffect(() => {
@@ -69,7 +71,9 @@ export function QueueProvider({ children }: { children: ReactNode }) {
     if (!bookmarksLoaded) {
       return;
     }
-    AsyncStorage.setItem(BOOKMARKS_STORAGE_KEY, JSON.stringify(bookmarkedIds));
+    AsyncStorage.setItem(BOOKMARKS_STORAGE_KEY, JSON.stringify(bookmarkedIds))
+      .then(() => setBookmarkSaveFailed(false))
+      .catch(() => setBookmarkSaveFailed(true));
   }, [bookmarkedIds, bookmarksLoaded]);
 
   useEffect(() => {
@@ -161,6 +165,7 @@ export function QueueProvider({ children }: { children: ReactNode }) {
         isLoading,
         liveAlertCount,
         lastSyncedAt,
+        bookmarkSaveFailed,
         toggleBookmark,
         refresh,
       }}

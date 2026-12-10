@@ -70,4 +70,25 @@ describe('bookmarks', () => {
     expect(screen.getByText('Saved (2)')).toBeOnTheScreen();
     expect((await readStoredBookmarks()).sort()).toEqual(['INC-001', 'INC-004']);
   });
+
+  test('shows a message when saving fails, and hides it after the next save works', async () => {
+    await render(<IncidentQueueScreen />);
+    await advanceTimers(100);
+
+    // Make the next storage write fail, like a full disk would.
+    jest.spyOn(AsyncStorage, 'setItem').mockRejectedValueOnce(new Error('Disk full'));
+    await fireEvent.press(screen.getByTestId('bookmark-button-INC-001'));
+    await advanceTimers(100);
+
+    expect(screen.getByTestId('bookmark-save-error')).toBeOnTheScreen();
+    // The bookmark is still shown, even though it wasn't saved.
+    expect(screen.getByText('Saved (1)')).toBeOnTheScreen();
+
+    // The next write works and saves the whole list, including INC-001.
+    await fireEvent.press(screen.getByTestId('bookmark-button-INC-002'));
+    await advanceTimers(100);
+
+    expect(screen.queryByTestId('bookmark-save-error')).toBeNull();
+    expect((await readStoredBookmarks()).sort()).toEqual(['INC-001', 'INC-002']);
+  });
 });
