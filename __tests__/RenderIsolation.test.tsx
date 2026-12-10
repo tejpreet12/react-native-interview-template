@@ -55,6 +55,7 @@ describe('row re-renders', () => {
     await render(<IncidentQueueScreen />);
     await advanceTimers(100);
     expect(screen.getByText(/Synced 0s ago/)).toBeOnTheScreen();
+    expect(screen.getByText('On-Call Queue').parent).toHaveTextContent('On-Call QueueSynced 0s ago · 60 shown');
     resetRowRenders();
 
     // Three ticks of the 1-second clock (the first live alert is only due at 4 seconds).
