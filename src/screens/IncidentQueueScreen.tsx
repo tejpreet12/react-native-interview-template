@@ -82,10 +82,7 @@ function IncidentQueueContent() {
       <View style={styles.header}>
         <View>
           <Text style={styles.title}>On-Call Queue</Text>
-          <Text style={styles.subtitle}>
           <SyncStatus lastSyncedAt={lastSyncedAt} shownCount={visibleIncidents.length} />
-            {visibleIncidents.length} shown
-          </Text>
         </View>
         <View style={styles.livePill}>
           <Text style={styles.liveLabel}>Live alerts</Text>
