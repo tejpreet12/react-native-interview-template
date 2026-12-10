@@ -4,6 +4,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -12,11 +13,42 @@ import { alertFeed } from "../services/alertFeed";
 import { incidentApi } from "../services/incidentApi";
 import type {
   Incident,
+  IncidentStatus,
   LiveAlertEvent,
   SeverityFilter,
 } from "../types/incident";
 
 export const BOOKMARKS_STORAGE_KEY = "incident_queue:bookmarks";
+
+interface LiveUpdate {
+  extraAlerts: number;
+  status?: IncidentStatus;
+  summary?: string;
+  updatedAt: number;
+}
+
+function applyLiveUpdates(
+  incident: Incident,
+  updates: Record<string, LiveUpdate>,
+): Incident {
+  const update = updates[incident.id];
+  if (!update) {
+    return incident;
+  }
+  if (incident.updatedAt >= update.updatedAt) {
+    // The API's copy is newer than the last alert, so it already includes the
+    // alerts. Forget them, so they are never counted twice.
+    delete updates[incident.id];
+    return incident;
+  }
+  return {
+    ...incident,
+    alertCount: incident.alertCount + update.extraAlerts,
+    status: update.status ?? incident.status,
+    summary: update.summary ?? incident.summary,
+    updatedAt: update.updatedAt,
+  };
+}
 
 interface QueueContextValue {
   incidents: Incident[];
@@ -30,6 +62,7 @@ interface QueueContextValue {
   isLoading: boolean;
   liveAlertCount: number;
   lastSyncedAt: number;
+  bookmarkSaveFailed: boolean;
   toggleBookmark: (id: string) => void;
   refresh: () => void;
 }
@@ -49,6 +82,8 @@ export function QueueProvider({ children }: { children: ReactNode }) {
   const [lastSyncedAt, setLastSyncedAt] = useState(() => Date.now());
   const [refreshToken, setRefreshToken] = useState(0);
   const [bookmarksLoaded, setBookmarksLoaded] = useState(false);
+  const [bookmarkSaveFailed, setBookmarkSaveFailed] = useState(false);
+  const liveUpdatesRef = useRef<Record<string, LiveUpdate>>({});
 
 
   useEffect(() => {
@@ -69,7 +104,9 @@ export function QueueProvider({ children }: { children: ReactNode }) {
     if (!bookmarksLoaded) {
       return;
     }
-    AsyncStorage.setItem(BOOKMARKS_STORAGE_KEY, JSON.stringify(bookmarkedIds));
+    AsyncStorage.setItem(BOOKMARKS_STORAGE_KEY, JSON.stringify(bookmarkedIds))
+      .then(() => setBookmarkSaveFailed(false))
+      .catch(() => setBookmarkSaveFailed(true));
   }, [bookmarkedIds, bookmarksLoaded]);
 
   useEffect(() => {
@@ -80,7 +117,11 @@ export function QueueProvider({ children }: { children: ReactNode }) {
     incidentApi
       .searchIncidents(query, { signal: controller.signal })
       .then((results) => {
-        setIncidents(results);
+        setIncidents(
+          results.map((incident) =>
+            applyLiveUpdates(incident, liveUpdatesRef.current),
+          ),
+        );
         setLastSyncedAt(Date.now());
         setIsLoading(false);
       })
@@ -95,6 +136,14 @@ export function QueueProvider({ children }: { children: ReactNode }) {
   }, [query, refreshToken]);
 
   const handleIncomingAlert = (event: LiveAlertEvent) => {
+    const previous = liveUpdatesRef.current[event.incidentId];
+    liveUpdatesRef.current[event.incidentId] = {
+      extraAlerts: (previous?.extraAlerts ?? 0) + (event.deltaAlerts ?? 1),
+      status: event.status ?? previous?.status,
+      summary: event.summary ?? previous?.summary,
+      updatedAt: event.timestamp,
+    };
+
     setLiveAlertCount((count) => count + 1);
     setIncidents((current) =>
       current.map((item) =>
@@ -161,6 +210,7 @@ export function QueueProvider({ children }: { children: ReactNode }) {
         isLoading,
         liveAlertCount,
         lastSyncedAt,
+        bookmarkSaveFailed,
         toggleBookmark,
         refresh,
       }}

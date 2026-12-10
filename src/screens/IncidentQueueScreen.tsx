@@ -49,6 +49,7 @@ function IncidentQueueContent() {
     isLoading,
     liveAlertCount,
     lastSyncedAt,
+    bookmarkSaveFailed,
     toggleBookmark,
   } = useQueue();
 
@@ -150,6 +151,11 @@ function IncidentQueueContent() {
       </View>
 
       {isLoading ? <Text style={styles.syncing}>Searching...</Text> : null}
+      {bookmarkSaveFailed ? (
+        <Text testID="bookmark-save-error" style={styles.saveError}>
+          Bookmarks couldn't be saved. Your next bookmark change will try again.
+        </Text>
+      ) : null}
 
       <View style={styles.listWrap}>
         <FlashList
@@ -264,6 +270,12 @@ const styles = StyleSheet.create({
   },
   syncing: {
     color: "#8D9BAA",
+    fontSize: 11,
+    paddingHorizontal: 16,
+    paddingBottom: 6,
+  },
+  saveError: {
+    color: "#FF8A80",
     fontSize: 11,
     paddingHorizontal: 16,
     paddingBottom: 6,

@@ -19,6 +19,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await cleanup();
+  jest.restoreAllMocks();
   alertFeed.reset();
   incidentApi.reset();
   jest.useRealTimers();
@@ -39,5 +40,19 @@ describe('search', () => {
     expect(screen.getByTestId('incident-row-INC-002')).toBeOnTheScreen();
     expect(screen.getByTestId('incident-row-INC-003')).toBeOnTheScreen();
     expect(screen.queryByTestId('incident-row-INC-001')).toBeNull();
+  });
+
+  test('a failed search does not leave "Searching..." on screen', async () => {
+    await render(<IncidentQueueScreen />);
+    await advanceTimers(100);
+
+    // Make the next search fail like a network error would.
+    jest.spyOn(incidentApi, 'searchIncidents').mockRejectedValueOnce(new Error('Network down'));
+    await fireEvent.changeText(screen.getByTestId('search-input'), 'auth');
+    await advanceTimers(100);
+
+    expect(screen.queryByText('Searching...')).toBeNull();
+    // The list from before the failed search is still shown.
+    expect(screen.getByTestId('incident-row-INC-001')).toBeOnTheScreen();
   });
 });
