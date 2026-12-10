@@ -1,11 +1,40 @@
-import { FlashList } from '@shopify/flash-list';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import { IncidentRow } from '../components/IncidentRow';
-import { QueueProvider, useQueue } from '../context/QueueContext';
-import { formatElapsed } from '../format/time';
-import type { Incident, SeverityFilter } from '../types/incident';
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { FlashList } from "@shopify/flash-list";
+import {
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
+import { IncidentRow } from "../components/IncidentRow";
+import { QueueProvider, useQueue } from "../context/QueueContext";
+import { formatElapsed } from "../format/time";
+import type { Incident, SeverityFilter } from "../types/incident";
 
-const SEVERITY_FILTERS: readonly SeverityFilter[] = ['ALL', 'P1', 'P2', 'P3'];
+const SEVERITY_FILTERS: readonly SeverityFilter[] = ["ALL", "P1", "P2", "P3"];
+
+function SyncStatus({
+  lastSyncedAt,
+  shownCount,
+}: {
+  lastSyncedAt: number;
+  shownCount: number;
+}) {
+  const [now, setNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+
+  return (
+    <Text style={styles.subtitle}>
+      Synced {formatElapsed(lastSyncedAt, now)} · {shownCount} shown
+    </Text>
+  );
+}
 
 function IncidentQueueContent() {
   const {
@@ -19,21 +48,34 @@ function IncidentQueueContent() {
     setBookmarkedOnly,
     isLoading,
     liveAlertCount,
-    now,
     lastSyncedAt,
+    toggleBookmark,
   } = useQueue();
 
-  const visibleIncidents = incidents.filter((item) => {
-    if (severity !== 'ALL' && item.severity !== severity) {
-      return false;
-    }
-    if (bookmarkedOnly && !bookmarkedIds.includes(item.id)) {
-      return false;
-    }
-    return true;
-  });
+  const visibleIncidents = useMemo(
+    () =>
+      incidents.filter((item) => {
+        if (severity !== 'ALL' && item.severity !== severity) {
+          return false;
+        }
+        if (bookmarkedOnly && !bookmarkedIds.includes(item.id)) {
+          return false;
+        }
+        return true;
+      }),
+    [incidents, severity, bookmarkedOnly, bookmarkedIds],
+  );
 
-  const renderItem = ({ item }: { item: Incident }) => <IncidentRow incident={item} />;
+  const renderItem = useCallback(
+    ({ item }: { item: Incident }) => (
+      <IncidentRow
+        incident={item}
+        bookmarked={bookmarkedIds.includes(item.id)}
+        onToggleBookmark={toggleBookmark}
+      />
+    ),
+    [bookmarkedIds, toggleBookmark],
+  );
 
   return (
     <View style={styles.screen}>
@@ -41,7 +83,8 @@ function IncidentQueueContent() {
         <View>
           <Text style={styles.title}>On-Call Queue</Text>
           <Text style={styles.subtitle}>
-            Synced {formatElapsed(lastSyncedAt, now)} · {visibleIncidents.length} shown
+          <SyncStatus lastSyncedAt={lastSyncedAt} shownCount={visibleIncidents.length} />
+            {visibleIncidents.length} shown
           </Text>
         </View>
         <View style={styles.livePill}>
@@ -82,7 +125,11 @@ function IncidentQueueContent() {
                 onPress={() => setSeverity(option)}
                 style={[styles.chip, active && styles.chipSelected]}
               >
-                <Text style={[styles.chipText, active && styles.chipTextSelected]}>{option}</Text>
+                <Text
+                  style={[styles.chipText, active && styles.chipTextSelected]}
+                >
+                  {option}
+                </Text>
               </Pressable>
             );
           })}
@@ -93,7 +140,12 @@ function IncidentQueueContent() {
             onPress={() => setBookmarkedOnly(!bookmarkedOnly)}
             style={[styles.chip, bookmarkedOnly && styles.chipSelected]}
           >
-            <Text style={[styles.chipText, bookmarkedOnly && styles.chipTextSelected]}>
+            <Text
+              style={[
+                styles.chipText,
+                bookmarkedOnly && styles.chipTextSelected,
+              ]}
+            >
               Saved ({bookmarkedIds.length})
             </Text>
           </Pressable>
@@ -109,7 +161,9 @@ function IncidentQueueContent() {
           renderItem={renderItem}
           keyExtractor={(item) => item.id}
           keyboardShouldPersistTaps="handled"
-          ListEmptyComponent={<Text style={styles.empty}>No matching incidents</Text>}
+          ListEmptyComponent={
+            <Text style={styles.empty}>No matching incidents</Text>
+          }
         />
       </View>
     </View>
@@ -127,92 +181,92 @@ export function IncidentQueueScreen() {
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
-    backgroundColor: '#0D1117',
+    backgroundColor: "#0D1117",
   },
   header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
     paddingHorizontal: 16,
     paddingTop: 10,
     paddingBottom: 6,
   },
   title: {
-    color: '#F3F6FA',
+    color: "#F3F6FA",
     fontSize: 22,
-    fontWeight: '700',
+    fontWeight: "700",
   },
   subtitle: {
-    color: '#8D9BAA',
+    color: "#8D9BAA",
     fontSize: 12,
     marginTop: 2,
-    fontVariant: ['tabular-nums'],
+    fontVariant: ["tabular-nums"],
   },
   livePill: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
     gap: 6,
     borderRadius: 999,
     borderWidth: 1,
-    borderColor: '#253040',
-    backgroundColor: '#131922',
+    borderColor: "#253040",
+    backgroundColor: "#131922",
     paddingHorizontal: 10,
     paddingVertical: 5,
   },
   liveLabel: {
-    color: '#8D9BAA',
+    color: "#8D9BAA",
     fontSize: 11,
-    fontWeight: '600',
+    fontWeight: "600",
   },
   liveValue: {
-    color: '#7AA2FF',
+    color: "#7AA2FF",
     fontSize: 12,
-    fontWeight: '700',
-    fontVariant: ['tabular-nums'],
+    fontWeight: "700",
+    fontVariant: ["tabular-nums"],
   },
   search: {
     marginTop: 8,
     marginHorizontal: 16,
     borderRadius: 10,
     borderWidth: 1,
-    borderColor: '#253040',
-    backgroundColor: '#131922',
-    color: '#F3F6FA',
+    borderColor: "#253040",
+    backgroundColor: "#131922",
+    color: "#F3F6FA",
     paddingHorizontal: 12,
     paddingVertical: 10,
     fontSize: 15,
   },
   filterContainer: {
     height: 48,
-    justifyContent: 'center',
+    justifyContent: "center",
   },
   filters: {
     paddingHorizontal: 16,
-    alignItems: 'center',
+    alignItems: "center",
     gap: 8,
   },
   chip: {
     borderRadius: 999,
     borderWidth: 1,
-    borderColor: '#253040',
+    borderColor: "#253040",
     paddingHorizontal: 12,
     paddingVertical: 6,
-    backgroundColor: '#131922',
+    backgroundColor: "#131922",
   },
   chipSelected: {
-    backgroundColor: '#1A2740',
-    borderColor: '#7AA2FF',
+    backgroundColor: "#1A2740",
+    borderColor: "#7AA2FF",
   },
   chipText: {
-    color: '#8D9BAA',
+    color: "#8D9BAA",
     fontSize: 12,
-    fontWeight: '700',
+    fontWeight: "700",
   },
   chipTextSelected: {
-    color: '#D6E4FF',
+    color: "#D6E4FF",
   },
   syncing: {
-    color: '#8D9BAA',
+    color: "#8D9BAA",
     fontSize: 11,
     paddingHorizontal: 16,
     paddingBottom: 6,
@@ -221,8 +275,8 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   empty: {
-    color: '#8D9BAA',
-    textAlign: 'center',
+    color: "#8D9BAA",
+    textAlign: "center",
     marginTop: 48,
     fontSize: 15,
   },
